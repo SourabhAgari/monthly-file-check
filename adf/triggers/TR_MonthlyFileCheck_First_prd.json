@@ -1,0 +1,32 @@
+{
+  "name": "TR_MonthlyFileCheck_First_prd",
+  "properties": {
+    "type": "TumblingWindowTrigger",
+    "typeProperties": {
+      "frequency": "Month",
+      "interval": 1,
+      "startTime": "2025-01-05T08:00:00Z",
+      "delay": "00:00:00",
+      "maxConcurrency": 1,
+      "retryPolicy": {
+        "count": 2,
+        "intervalInSeconds": 1800
+      }
+    },
+    "pipeline": {
+      "pipelineReference": {
+        "type": "PipelineReference",
+        "referenceName": "PL_MonthlyFileCheck"
+      },
+      "parameters": {
+        "envName": "prd",
+        "checkType": "first_check",
+        "yearMonth": {
+          "value": "@formatDateTime(trigger().outputs.windowStartTime, 'yyyyMM')",
+          "type": "Expression"
+        }
+      }
+    },
+    "annotations": ["monthly-file-check", "first-check", "prd"]
+  }
+}

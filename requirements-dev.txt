@@ -1,0 +1,10 @@
+# Testing — no Spark/Databricks runtime needed for unit tests
+pytest>=7.4
+pytest-cov>=4.1
+unittest-mock>=0.4.0     # stdlib mock, listed for documentation only
+
+# Type checking
+mypy>=1.8
+
+# Linting
+ruff>=0.3
