@@ -1,8 +1,8 @@
 import json
-import uuid
 from dataclasses import dataclass
-from typing import Any, List, Protocol, runtime_checkable
+from typing import Any, List
 
+import requests
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import col
 
@@ -24,45 +24,25 @@ _EMAIL_CONFIGS_TABLE = "email_configs"
 #   body        STRING        NOT NULL   -- Python format string
 
 
-@runtime_checkable
-class _DbutilsProtocol(Protocol):
-    """Minimal interface of Databricks dbutils used by EmailService.
-
-    Defined as a Protocol so it can be replaced with a mock in tests
-    without importing the real dbutils.
-    """
-
-    class fs:  # noqa: N801
-        @staticmethod
-        def put(path: str, content: str, overwrite: bool = False) -> None: ...
-
-        @staticmethod
-        def mv(source: str, destination: str) -> None: ...
-
-
 @dataclass
 class EmailService:
-    """Sends alert emails by writing JSON payloads to Azure Blob Storage.
+    """Sends alert emails by calling an Azure Function HTTP endpoint.
 
-    Email templates are read from a Delta table, replacing the former
-    CosmosDB ``weight-engage-configs`` container.
+    Email templates are read from a Delta table.
 
     Args:
         env: Runtime environment token (``dev`` / ``tst`` / ``stg`` / ``prd``).
         spark: Active SparkSession.
-        dbutils: Databricks dbutils injected by the notebook entry point.
-            Injected (not imported directly) so this class remains unit-testable.
+        function_url: Azure Function HTTP trigger URL (include function key as query param).
     """
 
     env: str
     spark: SparkSession
-    dbutils: Any  # _DbutilsProtocol at runtime; Any to avoid hard import
+    function_url: str
 
     def __post_init__(self) -> None:
         catalog = ENV_TO_CATALOG[self.env]
         self._template_table = f"{catalog}.{_SCHEMA}.{_EMAIL_CONFIGS_TABLE}"
-        self._storage_account = f"osfe{self.env}uscstorage"
-        self._blob_container = "weight-engage-email"
 
     # ------------------------------------------------------------------
     # Public API
@@ -93,7 +73,7 @@ class EmailService:
                 "subject": subject,
                 "body": body,
             }
-            self._write_to_blob(payload, vendor, email_type)
+            self._call_function(payload)
 
         logger.info(
             "Emails queued",
@@ -137,24 +117,21 @@ class EmailService:
             ) from exc
 
     @with_retry(max_attempts=3, backoff_base=2.0, exceptions=(Exception,))
-    def _write_to_blob(
-        self, payload: dict, vendor: str, email_type: str
-    ) -> None:
-        filename = f"{vendor}_{email_type}_{uuid.uuid4().hex}.json"
-        tmp_path = f"dbfs:/tmp/{filename}"
-        destination = (
-            f"abfss://{self._blob_container}@{self._storage_account}"
-            f".dfs.core.windows.net/{filename}"
-        )
+    def _call_function(self, payload: dict) -> None:
         try:
-            self.dbutils.fs.put(tmp_path, json.dumps(payload, indent=2), overwrite=True)
-            self.dbutils.fs.mv(tmp_path, destination)
+            response = requests.post(
+                self.function_url,
+                headers={"Content-Type": "application/json"},
+                data=json.dumps(payload),
+                timeout=30,
+            )
+            response.raise_for_status()
         except Exception as exc:
             raise EmailServiceError(
-                f"Failed to write email payload to blob storage '{destination}': {exc}"
+                f"Failed to call email Azure Function: {exc}"
             ) from exc
 
         logger.info(
-            "Email payload written",
-            extra={"context": {"destination": destination}},
+            "Email function called successfully",
+            extra={"context": {"status_code": response.status_code}},
         )

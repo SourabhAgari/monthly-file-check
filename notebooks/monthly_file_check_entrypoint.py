@@ -24,10 +24,11 @@ logger = get_logger("monthly_file_check.entrypoint")
 # COMMAND ----------
 
 # DBTITLE 1,Widget definitions
-# dbutils.widgets.text("yearMonth",  "")             # YYYYMM — set by ADF trigger expression
-# dbutils.widgets.text("envName",    "dev")
-# dbutils.widgets.text("checkType",  "first_check")  # "first_check" (5th) | "escalation" (21st)
-# dbutils.widgets.text("vendor",     "")             # leave blank to run ALL vendors (default)
+# dbutils.widgets.text("yearMonth",       "")             # YYYYMM — set by ADF trigger expression
+# dbutils.widgets.text("envName",         "dev")
+# dbutils.widgets.text("checkType",       "first_check")  # "first_check" (5th) | "escalation" (21st)
+# dbutils.widgets.text("vendor",          "")             # leave blank to run ALL vendors (default)
+# dbutils.widgets.text("emailFunctionUrl","")             # Azure Function HTTP trigger URL
 
 year_month:    str = dbutils.widgets.get("yearMonth").strip()
 env:           str = dbutils.widgets.get("envName").strip()
@@ -65,8 +66,10 @@ logger.info(
 # COMMAND ----------
 
 # DBTITLE 1,Resolve vendor list — one cluster handles all vendors
+function_url: str = dbutils.widgets.get("emailFunctionUrl").strip()
+
 config_loader = DeltaConfigLoader(env=env, spark=spark)
-email_service  = EmailService(env=env, spark=spark, dbutils=dbutils)
+email_service  = EmailService(env=env, spark=spark, function_url=function_url)
 
 if vendor_filter:
     # Ad-hoc / targeted run: single vendor passed manually or from ADF override
